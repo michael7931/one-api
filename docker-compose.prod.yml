@@ -1,0 +1,66 @@
+services:
+  one-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        DOCKER_REGISTRY_PREFIX: "${DOCKER_REGISTRY_PREFIX:-}"
+    image: one-api-custom:${ONE_API_TAG:-latest}
+    container_name: one-api
+    restart: unless-stopped
+    command: --log-dir /app/logs
+    ports:
+      - "${ONE_API_HOST_PORT:-3000}:3000"
+    volumes:
+      - ./data/oneapi:/data
+      - ./logs:/app/logs
+    environment:
+      PORT: 3000
+      SQL_DSN: "${MYSQL_USER:-oneapi}:${MYSQL_PASSWORD:-replace-with-a-long-random-password}@tcp(db:3306)/${MYSQL_DATABASE:-one-api}?charset=utf8mb4&parseTime=True&loc=Local"
+      REDIS_CONN_STRING: redis://redis:6379
+      SESSION_SECRET: "${SESSION_SECRET:-replace-with-a-long-random-session-secret}"
+      TZ: "${TZ:-Asia/Shanghai}"
+      THEME: "${THEME:-default}"
+      TIKTOKEN_CACHE_DIR: "${TIKTOKEN_CACHE_DIR:-/data/tiktoken}"
+      DATA_GYM_CACHE_DIR: "${DATA_GYM_CACHE_DIR:-/data/tiktoken}"
+      INITIAL_ROOT_TOKEN: "${INITIAL_ROOT_TOKEN:-}"
+      INITIAL_ROOT_ACCESS_TOKEN: "${INITIAL_ROOT_ACCESS_TOKEN:-}"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:3000/api/status | grep -q '\"success\"[[:space:]]*:[[:space:]]*true'"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  redis:
+    image: "${DOCKER_REGISTRY_PREFIX:-}redis:7-alpine"
+    container_name: one-api-redis
+    restart: unless-stopped
+    volumes:
+      - ./data/redis:/data
+    command: redis-server --appendonly yes
+
+  db:
+    image: "${DOCKER_REGISTRY_PREFIX:-}mysql:8.0"
+    container_name: one-api-mysql
+    restart: unless-stopped
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - ./data/mysql:/var/lib/mysql
+    environment:
+      TZ: "${TZ:-Asia/Shanghai}"
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:-replace-with-another-long-random-password}"
+      MYSQL_USER: "${MYSQL_USER:-oneapi}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:-replace-with-a-long-random-password}"
+      MYSQL_DATABASE: "${MYSQL_DATABASE:-one-api}"
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$${MYSQL_USER} -p$${MYSQL_PASSWORD} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
